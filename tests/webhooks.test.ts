@@ -77,7 +77,7 @@ describe('PathaoWebhookHandler', () => {
     });
 
     it('emits the specific event with the payload', () => {
-      const listener = jest.fn();
+      const listener = vi.fn();
       handler.on(PathaoWebhookEvent.ORDER_DELIVERED, listener);
       handler.process(rawBody(DELIVERED_PAYLOAD));
       expect(listener).toHaveBeenCalledWith(
@@ -86,14 +86,14 @@ describe('PathaoWebhookHandler', () => {
     });
 
     it('emits the catch-all "webhook" event', () => {
-      const catchAll = jest.fn();
+      const catchAll = vi.fn();
       handler.on('webhook', catchAll);
       handler.process(rawBody(DELIVERED_PAYLOAD));
       expect(catchAll).toHaveBeenCalledTimes(1);
     });
 
     it('emits "error" and also throws on parse error', () => {
-      const onError = jest.fn();
+      const onError = vi.fn();
       handler.on('error', onError);
       expect(() => handler.process('invalid-json')).toThrow(PathaoWebhookError);
       expect(onError).toHaveBeenCalledWith(expect.any(PathaoWebhookError));
@@ -102,9 +102,9 @@ describe('PathaoWebhookHandler', () => {
     // The body is unauthenticated; its event name must not choose which
     // EventEmitter event fires.
     it('routes unrecognised event names to "unknown", never to reserved names', () => {
-      const onError = jest.fn();
-      const onUnknown = jest.fn();
-      const catchAll = jest.fn();
+      const onError = vi.fn();
+      const onUnknown = vi.fn();
+      const catchAll = vi.fn();
       handler.on('error', onError);
       handler.on('unknown', onUnknown);
       handler.on('webhook', catchAll);
@@ -127,7 +127,7 @@ describe('PathaoWebhookHandler', () => {
     });
 
     it('supports once() listeners', () => {
-      const listener = jest.fn();
+      const listener = vi.fn();
       handler.once(PathaoWebhookEvent.ORDER_DELIVERED, listener);
       handler.process(rawBody(DELIVERED_PAYLOAD));
       handler.process(rawBody(DELIVERED_PAYLOAD));
@@ -141,9 +141,9 @@ describe('PathaoWebhookHandler', () => {
       const req = {
         body: Buffer.from(rawBody(DELIVERED_PAYLOAD)),
       } as Parameters<ReturnType<typeof handler.expressMiddleware>>[0];
-      const send = jest.fn();
-      const res = { setHeader: jest.fn(), status: jest.fn().mockReturnValue({ send }) };
-      const next = jest.fn();
+      const send = vi.fn();
+      const res = { setHeader: vi.fn(), status: vi.fn().mockReturnValue({ send }) };
+      const next = vi.fn();
 
       middleware(req, res as never, next);
 
@@ -158,9 +158,9 @@ describe('PathaoWebhookHandler', () => {
       const req = {
         body: Buffer.from(rawBody(HANDSHAKE_PAYLOAD)),
       } as Parameters<ReturnType<typeof handler.expressMiddleware>>[0];
-      const send = jest.fn();
-      const res = { setHeader: jest.fn(), status: jest.fn().mockReturnValue({ send }) };
-      const next = jest.fn();
+      const send = vi.fn();
+      const res = { setHeader: vi.fn(), status: vi.fn().mockReturnValue({ send }) };
+      const next = vi.fn();
 
       middleware(req, res as never, next);
 
@@ -176,9 +176,9 @@ describe('PathaoWebhookHandler', () => {
       const req = {
         body: Buffer.from('bad-data'),
       } as Parameters<ReturnType<typeof handler.expressMiddleware>>[0];
-      const send = jest.fn();
-      const res = { setHeader: jest.fn(), status: jest.fn().mockReturnValue({ send }) };
-      const next = jest.fn();
+      const send = vi.fn();
+      const res = { setHeader: vi.fn(), status: vi.fn().mockReturnValue({ send }) };
+      const next = vi.fn();
 
       middleware(req, res as never, next);
 

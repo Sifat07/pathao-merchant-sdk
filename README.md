@@ -707,12 +707,14 @@ Contributions are welcome. Please open an issue first for significant changes.
 
 ## Development
 
+Developing the SDK needs Node 22 or newer (Vitest 5); the published package runs on Node 18+.
+
 The repo pins pnpm 10 via `packageManager`. Run `corepack enable` once so `pnpm` uses it; pnpm 11+ ignores the `pnpm` settings in `package.json` and `pnpm install --frozen-lockfile` fails.
 
 ```bash
 pnpm install
 pnpm run build      # compile CJS + ESM + .d.ts
-pnpm test           # run Jest test suite
+pnpm test           # run the Vitest suite
 pnpm run type-check # tsc --noEmit
 pnpm run lint       # ESLint
 ```

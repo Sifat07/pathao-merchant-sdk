@@ -11,7 +11,6 @@ module.exports = {
   root: true,
   env: {
     node: true,
-    jest: true,
     es6: true,
   },
   ignorePatterns: ['.eslintrc.js', 'dist/', 'node_modules/', '*.js'],
@@ -59,9 +58,6 @@ module.exports = {
   overrides: [
     {
       files: ['**/*.test.ts', '**/*.spec.ts'],
-      env: {
-        jest: true,
-      },
       rules: {
         '@typescript-eslint/no-explicit-any': 'off',
         '@typescript-eslint/no-non-null-assertion': 'off',

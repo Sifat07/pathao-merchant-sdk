@@ -1,15 +1,16 @@
-// Jest setup file
-// Add any global test setup here
+import type { MockInstance } from 'vitest';
+
+// Vitest setup file
 
 // Suppress console output during tests without replacing global.console,
 // so that errors thrown inside console methods are still catchable.
-let consoleSpy: { log: jest.SpyInstance; warn: jest.SpyInstance; error: jest.SpyInstance };
+let consoleSpy: { log: MockInstance; warn: MockInstance; error: MockInstance };
 
 beforeAll(() => {
   consoleSpy = {
-    log: jest.spyOn(console, 'log').mockImplementation(() => {}),
-    warn: jest.spyOn(console, 'warn').mockImplementation(() => {}),
-    error: jest.spyOn(console, 'error').mockImplementation(() => {}),
+    log: vi.spyOn(console, 'log').mockImplementation(() => {}),
+    warn: vi.spyOn(console, 'warn').mockImplementation(() => {}),
+    error: vi.spyOn(console, 'error').mockImplementation(() => {}),
   };
 });
 

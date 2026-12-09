@@ -8,8 +8,7 @@
       "DOM"
     ],
     "types": [
-      "node",
-      "jest"
+      "node"
     ],
     "declaration": true,
     "declarationMap": true,

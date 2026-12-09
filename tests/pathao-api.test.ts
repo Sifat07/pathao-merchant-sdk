@@ -878,7 +878,7 @@ describe("PathaoApiService", () => {
         .reply(200, { data: { data: [] } });
 
       const logs: unknown[][] = [];
-      jest
+      vi
         .spyOn(console, "log")
         .mockImplementation((...args) => logs.push(args));
 
@@ -893,7 +893,7 @@ describe("PathaoApiService", () => {
       expect(allLogText).not.toContain("mock-access-token");
       expect(allLogText).not.toContain("mock-refresh-token");
 
-      jest.restoreAllMocks();
+      vi.restoreAllMocks();
       innerMock.restore();
     });
 
@@ -903,7 +903,7 @@ describe("PathaoApiService", () => {
       innerMock.onPost("/aladdin/api/v1/issue-token").reply(200, authReply);
       innerMock.onPost("/aladdin/api/v1/merchant/price-plan").reply(200, { data: {} });
       const logs: unknown[][] = [];
-      jest.spyOn(console, "log").mockImplementation((...args) => logs.push(args));
+      vi.spyOn(console, "log").mockImplementation((...args) => logs.push(args));
 
       await svc.calculatePrice({ store_id: 1, recipient_phone: "01712345678" } as any);
 
@@ -911,7 +911,7 @@ describe("PathaoApiService", () => {
       expect(allLogText).toContain("recipient_phone");
       expect(allLogText).not.toContain("01712345678");
 
-      jest.restoreAllMocks();
+      vi.restoreAllMocks();
       innerMock.restore();
     });
   });
