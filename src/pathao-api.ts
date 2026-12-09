@@ -420,7 +420,7 @@ export class PathaoApiService {
       try {
         await this.refreshAccessToken();
         return;
-      } catch (error) {
+      } catch {
         // Refresh failed, try fresh authentication
         this.refreshToken = null;
       }

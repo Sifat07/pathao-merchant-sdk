@@ -16,7 +16,7 @@ RELEASE.md
 RELEASE_NOTES.md
 
 # Configuration files
-.eslintrc.js
+eslint.config.mjs
 .eslintcache
 vitest.config.ts
 tsconfig.json
