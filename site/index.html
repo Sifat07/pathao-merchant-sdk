@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pathao Courier API for Node.js and TypeScript | pathao-merchant-sdk</title>
+<meta name="description" content="TypeScript SDK for the Pathao Courier Merchant API in Node.js. Unofficial, no runtime dependencies. Orders, stores, prices, locations and webhooks, with typed errors and no auto-retry on bookings.">
+<meta name="keywords" content="Pathao API, Pathao courier API, Pathao merchant API, Pathao Node.js, Pathao TypeScript, Bangladesh courier API">
+<link rel="canonical" href="https://sifat07.github.io/pathao-merchant-sdk/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Pathao Courier API for Node.js and TypeScript">
+<meta property="og:description" content="TypeScript SDK for the Pathao Courier Merchant API in Node.js. Unofficial, no runtime dependencies. Orders, stores, prices, locations and webhooks, with typed errors and no auto-retry on bookings.">
+<meta property="og:url" content="https://sifat07.github.io/pathao-merchant-sdk/">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "pathao-merchant-sdk", "description": "TypeScript SDK for the Pathao Courier Merchant API in Node.js. Unofficial, no runtime dependencies. Orders, stores, prices, locations and webhooks, with typed errors and no auto-retry on bookings.", "url": "https://sifat07.github.io/pathao-merchant-sdk/", "codeRepository": "https://github.com/Sifat07/pathao-merchant-sdk", "programmingLanguage": "TypeScript", "runtimePlatform": "Node.js 18+", "license": "https://opensource.org/licenses/MIT", "author": {"@type": "Person", "name": "Sifat Jasim", "url": "https://github.com/Sifat07"}}</script>
+<style>
+:root{color-scheme:light dark;--fg:#16181d;--muted:#5b6170;--bg:#fbfbf9;--card:#ffffff;--line:#e4e4df;--accent:#0b6e4f;--code:#f2f2ee}
+@media (prefers-color-scheme:dark){:root{--fg:#e9e9e6;--muted:#a3a7b1;--bg:#121316;--card:#1a1c20;--line:#2b2e34;--accent:#5fc9a0;--code:#1f2126}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:760px;margin:0 auto;padding:56px 24px 80px}
+h1{font-size:2.1rem;line-height:1.2;margin:0 0 16px;letter-spacing:-.01em}
+h2{font-size:1.25rem;margin:48px 0 12px}
+p.lede{font-size:1.1rem;color:var(--muted);margin:0 0 24px}
+a{color:var(--accent)}
+.links{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 8px;padding:0;list-style:none}
+.links a{display:inline-block;padding:8px 14px;border:1px solid var(--line);border-radius:8px;text-decoration:none;background:var(--card)}
+pre{background:var(--code);border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto;font-size:.88rem;line-height:1.5}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+p code,li code,dd code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:.9em}
+dl{margin:0}
+dt{font-weight:600;margin-top:18px}
+dd{margin:4px 0 0;color:var(--muted)}
+ul.methods{columns:2;padding-left:20px}
+footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:.9rem}
+@media (max-width:560px){ul.methods{columns:1}h1{font-size:1.7rem}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Pathao Courier API for Node.js and TypeScript</h1>
+  <p class="lede">pathao-merchant-sdk is an unofficial TypeScript client for the Pathao Courier Merchant API, with no runtime dependencies: orders, status, prices, location lookups, stores and webhooks.</p>
+  <ul class="links">
+    <li><a href="https://github.com/Sifat07/pathao-merchant-sdk">GitHub</a></li>
+    <li><a href="https://www.npmjs.com/package/pathao-merchant-sdk">npm</a></li>
+    <li><a href="https://github.com/Sifat07/pathao-merchant-sdk#readme">Full reference</a></li>
+    <li><a href="llms.txt">llms.txt</a></li>
+  </ul>
+
+  <h2>Install</h2>
+  <pre><code>npm install pathao-merchant-sdk</code></pre>
+  <p>Node.js 18 or newer. ESM and CommonJS, with types. No runtime dependencies.</p>
+  <p>Get your client ID, secret, username and password from API Credentials in the <a href="https://merchant.pathao.com/developer">Pathao Merchant Dashboard</a>. Pathao also publishes sandbox credentials, listed in the README.</p>
+
+  <h2>Quick start</h2>
+  <pre><code>import { PathaoApiService, DeliveryType, ItemType } from &#x27;pathao-merchant-sdk&#x27;;
+
+// Sandbox URL. Production is https://api-hermes.pathao.com. Pathao&#x27;s public sandbox credentials are in the README.
+const pathao = PathaoApiService.fromConfig({
+  baseURL: &#x27;https://courier-api-sandbox.pathao.com&#x27;,
+  clientId: process.env.PATHAO_CLIENT_ID!,
+  clientSecret: process.env.PATHAO_CLIENT_SECRET!,
+  username: process.env.PATHAO_USERNAME!,
+  password: process.env.PATHAO_PASSWORD!,
+});
+
+const order = await pathao.createOrder({
+  store_id: 12345,
+  recipient_name: &#x27;John Doe&#x27;,
+  recipient_phone: &#x27;+880 1712-345678&#x27;, // sent as 01712345678
+  recipient_address: &#x27;House 10, Road 5, Dhanmondi, Dhaka&#x27;,
+  delivery_type: DeliveryType.NORMAL,
+  item_type: ItemType.PARCEL,
+  item_quantity: 1,
+  item_weight: 0.5,
+  amount_to_collect: 500,
+});
+
+console.log(order.data.consignment_id);</code></pre>
+
+  <h2>What it handles that the Pathao Courier docs leave out</h2>
+  <dl>
+      <dt>Input checks</dt>
+      <dd>Accepts +880 and dashed phone numbers and sends 01XXXXXXXXX. Checks phone, name, address and weight first.</dd>
+      <dt>Double booking</dt>
+      <dd>Never retries createOrder, createBulkOrder or createStore, since a 5xx can follow a successful booking. Look the order up before retrying yourself. Lookups and calculatePrice retry up to twice.</dd>
+      <dt>Rate limits</dt>
+      <dd>Measured at 60 requests a minute (Pathao doesn&#x27;t document it), with no Retry-After on a 429. The SDK throws kind rate_limited instead of retrying. minRequestIntervalMs spaces requests, e.g. when polling many orders.</dd>
+      <dt>Outages</dt>
+      <dd>A circuit breaker pauses requests after repeated failures. Every API error has a kind and a retryable flag, so you can tell an outage from a rejected request.</dd>
+      <dt>Webhooks</dt>
+      <dd>Pathao&#x27;s webhook secret is the same for every merchant, so a webhook proves nothing. The pathao-merchant-sdk/webhooks module answers the handshake and parses events; confirm each with getOrderStatus.</dd>
+      <dt>Several accounts</dt>
+      <dd>Explicit config never reads environment variables (only fromEnv() does), so a missing field fails instead of using another account&#x27;s credentials.</dd>
+  </dl>
+
+  <h2>Methods</h2>
+  <ul class="methods">
+      <li><code>createOrder()</code></li>
+      <li><code>createBulkOrder()</code></li>
+      <li><code>getOrderStatus()</code></li>
+      <li><code>createStore()</code></li>
+      <li><code>getStores()</code></li>
+      <li><code>getStoresAll()</code></li>
+      <li><code>calculatePrice()</code></li>
+      <li><code>getCities()</code></li>
+      <li><code>getZones()</code></li>
+      <li><code>getAreas()</code></li>
+  </ul>
+  <p>Every method is typed. A failed API call throws an error with a <code>kind</code> and a <code>retryable</code> flag. Parameters, limits and responses are in the <a href="https://github.com/Sifat07/pathao-merchant-sdk#readme">README</a>.</p>
+
+  <h2>Background</h2>
+  <p><a href="https://dev.to/sifat07/two-typescript-sdks-for-pathao-and-steadfast-that-handle-what-the-docs-leave-out-2bdm">Two TypeScript SDKs for Pathao and Steadfast that handle what the docs leave out</a> explains the production problems these SDKs fix. Shipping with Steadfast too? See <a href="https://sifat07.github.io/steadfast-merchant-sdk/">steadfast-merchant-sdk</a>.</p>
+
+  <footer>Unofficial and community-maintained; not affiliated with or endorsed by Pathao Courier. MIT licensed. By <a href="https://github.com/Sifat07">Sifat Jasim</a>.</footer>
+</main>
+</body>
+</html>

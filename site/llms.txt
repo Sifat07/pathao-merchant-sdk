@@ -1,0 +1,59 @@
+# pathao-merchant-sdk
+
+> TypeScript SDK for the Pathao Courier Merchant API in Node.js. Unofficial, no runtime dependencies. Orders, stores, prices, locations and webhooks, with typed errors and no auto-retry on bookings.
+
+Unofficial and community-maintained; not affiliated with Pathao Courier. MIT licensed. Node.js 18+, ESM and CommonJS, zero runtime dependencies.
+
+Install: `npm install pathao-merchant-sdk`
+
+## Quick start
+
+```ts
+import { PathaoApiService, DeliveryType, ItemType } from 'pathao-merchant-sdk';
+
+// Sandbox URL. Production is https://api-hermes.pathao.com. Pathao's public sandbox credentials are in the README.
+const pathao = PathaoApiService.fromConfig({
+  baseURL: 'https://courier-api-sandbox.pathao.com',
+  clientId: process.env.PATHAO_CLIENT_ID!,
+  clientSecret: process.env.PATHAO_CLIENT_SECRET!,
+  username: process.env.PATHAO_USERNAME!,
+  password: process.env.PATHAO_PASSWORD!,
+});
+
+const order = await pathao.createOrder({
+  store_id: 12345,
+  recipient_name: 'John Doe',
+  recipient_phone: '+880 1712-345678', // sent as 01712345678
+  recipient_address: 'House 10, Road 5, Dhanmondi, Dhaka',
+  delivery_type: DeliveryType.NORMAL,
+  item_type: ItemType.PARCEL,
+  item_quantity: 1,
+  item_weight: 0.5,
+  amount_to_collect: 500,
+});
+
+console.log(order.data.consignment_id);
+```
+
+## What it handles
+
+- Input checks: Accepts +880 and dashed phone numbers and sends 01XXXXXXXXX. Checks phone, name, address and weight first.
+- Double booking: Never retries createOrder, createBulkOrder or createStore, since a 5xx can follow a successful booking. Look the order up before retrying yourself. Lookups and calculatePrice retry up to twice.
+- Rate limits: Measured at 60 requests a minute (Pathao doesn't document it), with no Retry-After on a 429. The SDK throws kind rate_limited instead of retrying. minRequestIntervalMs spaces requests, e.g. when polling many orders.
+- Outages: A circuit breaker pauses requests after repeated failures. Every API error has a kind and a retryable flag, so you can tell an outage from a rejected request.
+- Webhooks: Pathao's webhook secret is the same for every merchant, so a webhook proves nothing. The pathao-merchant-sdk/webhooks module answers the handshake and parses events; confirm each with getOrderStatus.
+- Several accounts: Explicit config never reads environment variables (only fromEnv() does), so a missing field fails instead of using another account's credentials.
+
+## Methods
+
+createOrder(), createBulkOrder(), getOrderStatus(), createStore(), getStores(), getStoresAll(), calculatePrice(), getCities(), getZones(), getAreas()
+
+A failed API call throws an error with a `kind` and a `retryable` flag.
+
+## Links
+
+- [Docs](https://sifat07.github.io/pathao-merchant-sdk/)
+- [README, full reference](https://github.com/Sifat07/pathao-merchant-sdk#readme)
+- [npm](https://www.npmjs.com/package/pathao-merchant-sdk)
+- [Write-up](https://dev.to/sifat07/two-typescript-sdks-for-pathao-and-steadfast-that-handle-what-the-docs-leave-out-2bdm)
+- [steadfast-merchant-sdk](https://sifat07.github.io/steadfast-merchant-sdk/): the sibling SDK
