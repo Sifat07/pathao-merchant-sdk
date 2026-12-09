@@ -97,9 +97,10 @@
   },
   "pnpm": {
     "overrides": {
-      "minimatch@>=9.0.0 <9.0.7": "^9.0.7",
       "esbuild@>=0.27.3 <0.28.1": "^0.28.1",
-      "handlebars@<4.7.10": "^4.7.10"
+      "handlebars@<4.7.10": "^4.7.10",
+      "minimatch@>=9.0.0 <11.0.8": "^11.0.8",
+      "cross-spawn@>=7.0.0 <7.1.1": "^7.1.1"
     },
     "onlyBuiltDependencies": [
       "esbuild"
