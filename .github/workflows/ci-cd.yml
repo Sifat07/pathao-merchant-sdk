@@ -15,7 +15,9 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node-version: [18.x, 20.x, 22.x, 24.x]
+        # The dev tools (Vitest 5) need Node 22+. The published package still
+        # supports Node 18+, which the runtime job below checks.
+        node-version: [22.x, 24.x]
 
     steps:
       - uses: actions/checkout@v4
@@ -45,6 +47,34 @@ jobs:
       - name: Check published types resolve (attw)
         if: matrix.node-version == '24.x'
         run: npx -y @arethetypeswrong/cli@0.18 --pack .
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.node-version == '24.x'
+        with:
+          name: dist
+          path: dist
+
+  # The published package supports Node >= 18 even though the dev tools don't.
+  runtime:
+    name: Runtime (Node ${{ matrix.node-version }})
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [18.x, 20.x]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: Load both entry points (CJS and ESM)
+        run: |
+          node -e "const m=require('./dist/index.js'); const w=require('./dist/webhooks.js'); m.PathaoApiService.fromConfig({baseURL:'https://courier-api-sandbox.pathao.com',clientId:'c',clientSecret:'s',username:'u',password:'p'}); if(typeof w.constructEvent!=='function') process.exit(1)"
+          node --input-type=module -e "const m=await import('./dist/index.mjs'); const w=await import('./dist/webhooks.mjs'); m.PathaoApiService.fromConfig({baseURL:'https://courier-api-sandbox.pathao.com',clientId:'c',clientSecret:'s',username:'u',password:'p'}); if(typeof w.constructEvent!=='function') process.exit(1)"
 
   security-audit:
     name: Security Audit
