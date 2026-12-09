@@ -65,7 +65,7 @@ jobs:
           chmod +x /usr/local/bin/osv-scanner
 
       # Scan all packages, then fail only if a production dependency is vulnerable.
-      # Dev dep vulnerabilities (jest, tsup, eslint tooling) are not shipped to users.
+      # Dev dep vulnerabilities (vitest, tsup, eslint tooling) are not shipped to users.
       - name: Scan for vulnerabilities
         run: osv-scanner --lockfile=pnpm-lock.yaml --format=json > osv-report.json || true
 

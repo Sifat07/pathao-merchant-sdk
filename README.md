@@ -712,7 +712,7 @@ The repo pins pnpm 10 via `packageManager`. Run `corepack enable` once so `pnpm`
 ```bash
 pnpm install
 pnpm run build      # compile CJS + ESM + .d.ts
-pnpm test           # run Jest test suite
+pnpm test           # run the Vitest suite
 pnpm run type-check # tsc --noEmit
 pnpm run lint       # ESLint
 ```
