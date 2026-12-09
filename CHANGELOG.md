@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.1](https://github.com/Sifat07/pathao-merchant-sdk/compare/pathao-merchant-sdk-v3.1.0...pathao-merchant-sdk-v3.1.1) (2026-12-09)
+
+
+### Documentation
+
+* link the DEV write-up from the README ([#33](https://github.com/Sifat07/pathao-merchant-sdk/issues/33)) ([ea11dd7](https://github.com/Sifat07/pathao-merchant-sdk/commit/ea11dd735ac246033cfdaa9fdee73a73423caa4e))
+
 ## [3.1.0](https://github.com/Sifat07/pathao-merchant-sdk/compare/pathao-merchant-sdk-v3.0.3...pathao-merchant-sdk-v3.1.0) (2026-10-27)
 
 
