@@ -1,6 +1,8 @@
 # Pathao Webhook Documentation
 
 > Source: Pathao Merchant Dashboard → [courier/developer-api](https://merchant.pathao.com/courier/developer-api) → Webhook tab
+>
+> Our August 2026 notes, reworded, not a verbatim copy. The README follows a fresh read of Pathao's page on 9 Dec 2026 where they differ.
 
 ## Overview
 
@@ -8,7 +10,7 @@ Pathao sends webhook events as HTTP POST requests to your configured URL wheneve
 
 ### Requirements for your endpoint
 
-- Must be publicly reachable over HTTPS with a valid SSL certificate
+- Should be reachable; if using HTTPS, the certificate should be valid (Pathao's page doesn't require HTTPS)
 - Must resolve within 3 redirections
 - Must respond within **10 seconds**
 - Must return the `X-Pathao-Merchant-Webhook-Integration-Secret` response header on **every** response, with your webhook secret as the value
@@ -17,7 +19,7 @@ Pathao sends webhook events as HTTP POST requests to your configured URL wheneve
 
 Pathao does **not** sign inbound requests with HMAC. Instead, it sends the webhook secret in the `X-PATHAO-Signature` request header, and verifies your endpoint by checking that your response includes the same secret in `X-Pathao-Merchant-Webhook-Integration-Secret`.
 
-**This is not authentication.** The secret is one fixed value (`f3992ecc-59da-4cbe-a049-a13da2018d51`) shared by all merchants and hardcoded in Pathao's own [WooCommerce plugin](https://github.com/pathao-eng/courier-woocommerce-plugin/blob/main/plugin-api.php). Anyone can forge a request carrying it. Re-fetch the order via the Merchant API (`getOrderStatus`) before acting on any webhook.
+**This is not authentication.** The secret is one fixed value (shown on Pathao's webhook page) shared by all merchants, in our observation, and hardcoded in Pathao's own [WooCommerce plugin](https://github.com/pathao-eng/courier-woocommerce-plugin/blob/main/plugin-api.php). Anyone can forge a request carrying it. Re-fetch the order via the Merchant API (`getOrderStatus`) before acting on any webhook.
 
 ### Inbound request headers
 

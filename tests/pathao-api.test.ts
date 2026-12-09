@@ -543,6 +543,19 @@ describe("PathaoApiService", () => {
       await expect(pathaoService.createStore({ ...ok, contact_number: "12345" })).rejects.toMatchObject({ kind: "validation" });
       expect(mock.history.post.length).toBe(before);
     });
+
+    it("treats null optional phones as absent and drops empty ones", async () => {
+      mock.onPost("/aladdin/api/v1/stores").reply(200, { data: { store_name: "S" } });
+      await pathaoService.createStore({
+        name: "  Test Store ", contact_name: "Manager", contact_number: "01712345678",
+        secondary_contact: null as any, otp_number: "", address: "House 10, Road 5, Dhanmondi, Dhaka",
+        city_id: 1, zone_id: 1, area_id: 37,
+      });
+      const sent = JSON.parse(mock.history.post.find((r) => r.url === "/aladdin/api/v1/stores")!.data);
+      expect(sent).not.toHaveProperty("secondary_contact");
+      expect(sent).not.toHaveProperty("otp_number");
+      expect(sent.name).toBe("Test Store");
+    });
   });
 
   describe("tokenStore", () => {
@@ -606,6 +619,78 @@ describe("PathaoApiService", () => {
       await svc.getCities();
       expect(m.history.post.filter((r) => r.url.endsWith("issue-token"))).toHaveLength(1);
       expect(m.history.get[1]!.headers.authorization).toBe("Bearer mock-access-token");
+      m.restore();
+    });
+
+    it("ignores tokens saved for another account", async () => {
+      const load = vi.fn(() => ({ accessToken: "other", refreshToken: null, expiresAt: Date.now() + 60_000, account: "https://x|y|z" }));
+      const svc = new PathaoApiService(mockConfig, { tokenStore: { load, save: () => {} } });
+      const m = new FetchMock(svc);
+      m.onPost("/aladdin/api/v1/issue-token").reply(200, authReply);
+      m.onGet("/aladdin/api/v1/city-list").reply(200, { data: { data: [] } });
+      await svc.getCities();
+      expect(load).toHaveBeenCalledWith("https://pathao.invalid|test-client-id|test-username");
+      expect(m.history.get[0]!.headers.authorization).toBe("Bearer mock-access-token");
+      m.restore();
+    });
+
+    it("saves with the account, and awaits the save", async () => {
+      let saved: any = null;
+      const save = (tok: any) => new Promise<void>((r) => setTimeout(() => { saved = tok; r(); }, 20));
+      const svc = new PathaoApiService(mockConfig, { tokenStore: { load: () => null, save } });
+      const m = new FetchMock(svc);
+      m.onPost("/aladdin/api/v1/issue-token").reply(200, authReply);
+      m.onGet("/aladdin/api/v1/city-list").reply(200, { data: { data: [] } });
+      await svc.getCities();
+      expect(saved).toMatchObject({ accessToken: "mock-access-token", account: "https://pathao.invalid|test-client-id|test-username" });
+      m.restore();
+    });
+
+    it("keeps working when save rejects", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const svc = new PathaoApiService(mockConfig, { tokenStore: { load: () => null, save: async () => { throw new Error("disk full"); } } });
+      const m = new FetchMock(svc);
+      m.onPost("/aladdin/api/v1/issue-token").reply(200, authReply);
+      m.onGet("/aladdin/api/v1/city-list").reply(200, { data: { data: [] } });
+      await expect(svc.getCities()).resolves.toBeDefined();
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+      m.restore();
+    });
+
+    it("accepts expiresAt as a numeric string", async () => {
+      const svc = new PathaoApiService(mockConfig, {
+        tokenStore: { load: () => ({ accessToken: "stored", refreshToken: null, expiresAt: String(Date.now() + 60_000) as any }), save: () => {} },
+      });
+      const m = new FetchMock(svc);
+      m.onGet("/aladdin/api/v1/city-list").reply(200, { data: { data: [] } });
+      await svc.getCities();
+      expect(m.history.post).toHaveLength(0);
+      m.restore();
+    });
+
+    it("clearAuth stops reusing the stored token", async () => {
+      const svc = new PathaoApiService(mockConfig, {
+        tokenStore: { load: () => ({ accessToken: "stored", refreshToken: null, expiresAt: Date.now() + 60_000 }), save: () => {} },
+      });
+      const m = new FetchMock(svc);
+      m.onPost("/aladdin/api/v1/issue-token").reply(200, authReply);
+      m.onGet("/aladdin/api/v1/city-list").reply(200, { data: { data: [] } });
+      await svc.getCities();
+      svc.clearAuth();
+      await svc.getCities();
+      expect(m.history.get[1]!.headers.authorization).toBe("Bearer mock-access-token");
+      m.restore();
+    });
+
+    it("two parallel 401s with a revoked stored token log in once and both succeed", async () => {
+      const load = () => new Promise<any>((r) => setTimeout(() => r({ accessToken: "revoked", refreshToken: null, expiresAt: Date.now() + 60_000 }), 10));
+      const svc = new PathaoApiService(mockConfig, { tokenStore: { load, save: () => {} } });
+      const m = new FetchMock(svc);
+      m.onPost("/aladdin/api/v1/issue-token").reply(200, authReply);
+      m.onGet("/aladdin/api/v1/city-list").reply((req: any) => (req.headers.authorization === "Bearer revoked" ? [401, {}] : [200, { data: { data: [] } }]) as any);
+      await expect(Promise.all([svc.getCities(), svc.getCities()])).resolves.toHaveLength(2);
+      expect(m.history.post.filter((r) => r.url.endsWith("issue-token"))).toHaveLength(1);
       m.restore();
     });
 

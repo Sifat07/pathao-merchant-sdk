@@ -8,7 +8,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/sifat07/pathao-merchant-sdk/ci-cd.yml?branch=main)](https://github.com/sifat07/pathao-merchant-sdk/actions)
 
-An **unofficial** TypeScript SDK for the [Pathao Courier Merchant API](https://merchant.pathao.com/developer). Provides a type-safe interface for order management, store management, price calculation, location lookup, and webhook handling.
+An **unofficial** TypeScript SDK for the [Pathao Courier Merchant API](https://merchant.pathao.com/courier/developer-api). Provides a type-safe interface for order management, store management, price calculation, location lookup, and webhook handling.
 
 > **Disclaimer:** This is a community-maintained package, not an official Pathao product. It is not affiliated with or endorsed by Pathao.
 
@@ -58,7 +58,7 @@ pnpm add pathao-merchant-sdk
 
 ## Quick Start
 
-Use the sandbox credentials below to get started immediately. For production, get your credentials from the [Pathao Merchant Dashboard](https://merchant.pathao.com/developer) under **API Credentials**.
+Use the sandbox credentials below to get started immediately. For production, get your credentials from the [Pathao Merchant Dashboard](https://merchant.pathao.com/courier/developer-api) under **API Credentials**.
 
 **Sandbox credentials (publicly provided by Pathao for testing):**
 
@@ -107,7 +107,7 @@ console.log("Consignment ID:", order.data.consignment_id);
 | `baseURL`   | `https://courier-api-sandbox.pathao.com` | `https://api-hermes.pathao.com` |
 | Credentials | From merchant dashboard (sandbox tab)    | From merchant dashboard         |
 
-Obtain your `client_id`, `client_secret`, username, and password from the **API Credentials** section of the [Pathao Merchant Dashboard](https://merchant.pathao.com/developer).
+Obtain your `client_id`, `client_secret`, username, and password from the **API Credentials** section of the [Pathao Merchant Dashboard](https://merchant.pathao.com/courier/developer-api).
 
 ### Environment Variables
 
@@ -193,18 +193,19 @@ Configuration validation is **deferred** to the first API call — constructing 
 
 ### Keeping the token between processes
 
-Pathao's docs ask you to save the access token, which lasts 5 days. Without a store, every new process or serverless cold start logs in again. Pass a `tokenStore` with `load()` and `save()`; both may be async.
+Pathao's docs ask you to save the access token (their samples show `expires_in: 432000`, 5 days). Without a store, every new process or serverless cold start logs in again. Pass a `tokenStore` with `load()` and `save()`; both may be async.
 
 ```typescript
 const pathao = new PathaoApiService(config, {
   tokenStore: {
-    load: async () => (await db.get("pathao_tokens")) ?? null, // { accessToken, refreshToken, expiresAt } or null
-    save: async (tokens) => db.set("pathao_tokens", tokens),
+    // `account` is "baseURL|clientId|username": key the row by it.
+    load: async (account) => (await db.get(`pathao_tokens:${account}`)) ?? null,
+    save: async (tokens) => db.set(`pathao_tokens:${tokens.account}`, tokens),
   },
 });
 ```
 
-The SDK loads whenever it needs a token, saves after every login or refresh, and uses a saved refresh token when the saved access token has expired. A token Pathao rejects with 401 is never reloaded. If `load` throws, the SDK logs in as usual; a failed `save` is ignored (logged with `debug`). Keep the store private: it holds a live credential.
+The SDK loads when it has no valid token in memory, saves after every login or refresh (and waits for the save, up to 5 s, so a serverless function doesn't exit first), and uses a saved refresh token when the saved access token has expired. Tokens saved for a different account or environment are ignored, and an instance won't reuse a token Pathao rejected with 401 or one you dropped with `clearAuth()`. If `load` throws or takes over 5 s, the SDK logs in as usual; a failed `save` is logged with `console.warn`. `expiresAt` is the SDK's renewal time, about a minute before Pathao's expiry. Keep the store private: it holds a live credential.
 
 ---
 
@@ -466,15 +467,15 @@ The webhooks module is a **separate entry point** with zero runtime dependencies
 ### How Pathao webhooks work
 
 1. Pathao sends a POST request with a JSON payload to your URL, with an `X-PATHAO-Signature` header. Pathao's page describes its value as the "secret provided by you during integration".
-2. Your endpoint must respond within 10 seconds with an `X-Pathao-Merchant-Webhook-Integration-Secret` header. Its value is a fixed value shown on Pathao's webhook page, the same for every merchant. This is what `PathaoWebhookHandler(secret)` sends back.
+2. Your endpoint should respond within 10 seconds with an `X-Pathao-Merchant-Webhook-Integration-Secret` header carrying the value shown on Pathao's webhook page. In our observation that value is the same for every merchant; Pathao's page doesn't say. This is what `PathaoWebhookHandler(secret)` sends back.
 3. Pathao's page doesn't name a status code. The SDK answers 200 (400 for a malformed body).
 
 > [!WARNING]
-> **Don't trust a payload on its own.** The response value is shared by every merchant (it also appears in Pathao's open-source WooCommerce plugin). Whether `X-PATHAO-Signature` carries your own secret in live traffic hasn't been confirmed, and this SDK doesn't check it. Never apply status, fee or COD amounts straight from a payload. Use the webhook as a signal: look up your own order by `consignment_id`, then fetch the real state with `getOrderStatus()` and act on that. An unguessable callback URL (e.g. `/webhooks/pathao/<random-token>`) cuts down junk traffic.
+> **Don't trust a payload on its own.** In our observation the response value is the same for every merchant, and Pathao's open-source WooCommerce plugin uses it; Pathao's page doesn't say either. Whether `X-PATHAO-Signature` carries your own secret in live traffic hasn't been confirmed, and this SDK doesn't check it. Never apply status, fee or COD amounts straight from a payload. Use the webhook as a signal: look up your own order by `consignment_id`, then fetch the real state with `getOrderStatus()` and act on that. An unguessable callback URL (e.g. `/webhooks/pathao/<random-token>`) cuts down junk traffic.
 
 ### Setup requirements
 
-- Your URL must be publicly reachable, resolve within 3 redirects, and answer within 10 seconds. HTTPS is recommended; if you use it, the certificate must be valid.
+- Pathao expects your URL to be reachable, to resolve within 3 redirects, and to answer within 10 seconds. HTTPS is recommended; if you use it, the certificate should be valid.
 - In the [Pathao Merchant Dashboard](https://merchant.pathao.com/courier/developer-api) (Webhook Integration), set your callback URL and note the value Pathao asks for in the `X-Pathao-Merchant-Webhook-Integration-Secret` response header.
 - Keep that value in an environment variable (e.g. `PATHAO_WEBHOOK_SECRET`) and pass it to `PathaoWebhookHandler`.
 
@@ -626,7 +627,7 @@ All 24 event types from the Pathao dashboard:
 | `STORE_CREATED`                   | `store.created`                   | `store_id`, `store_name`, `store_address`, `is_active`                       |
 | `STORE_UPDATED`                   | `store.updated`                   | `store_id`, `store_name`, `store_address`, `is_active`                       |
 
-All payloads also include `updated_at` (`YYYY-MM-DD HH:MM:SS`; the timezone isn't documented, and Pathao's samples put it 6 hours ahead of `timestamp`, i.e. Bangladesh time) and `timestamp` (ISO 8601).
+All payloads also include `updated_at` (`YYYY-MM-DD HH:MM:SS`; the timezone isn't documented, and Pathao's sample puts it 6 hours ahead of `timestamp`, which suggests Bangladesh time, but Pathao doesn't say) and `timestamp` (ISO 8601).
 
 ---
 
@@ -754,6 +755,14 @@ Open an issue on [GitHub](https://github.com/sifat07/pathao-merchant-sdk/issues)
 ## Changelog
 
 Full history: [CHANGELOG.md](CHANGELOG.md).
+
+### 3.2.0
+
+- `tokenStore` option: keep Pathao's token across processes
+- `createStore` validates name, contact name (3 to 50), address (15 to 120) and phones before sending, trims text and normalises phones; numbers starting `011`/`012` are now rejected here too, as for orders since 3.0
+- `calculatePrice` rejects `item_weight` outside 0.5 to 10 kg before sending (it was sent unchecked)
+- A null `recipient_city` / `recipient_zone` / `recipient_area` is left out instead of sent
+- README follows Pathao's 9 Dec 2026 docs: webhook setup, location results at `res.data.data`
 
 ### 3.0.0
 
