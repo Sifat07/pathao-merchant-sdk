@@ -30,7 +30,13 @@
  */
 
 export { PathaoApiService, PathaoApiError } from './pathao-api';
-export type { CircuitBreakerConfig, PathaoClientOptions, PathaoErrorKind } from './pathao-api';
+export type {
+  CircuitBreakerConfig,
+  PathaoClientOptions,
+  PathaoErrorKind,
+  PathaoTokens,
+  PathaoTokenStore,
+} from './pathao-api';
 export {
   toLifecycleStatus,
   isFinalLifecycleStatus,

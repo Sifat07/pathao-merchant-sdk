@@ -74,13 +74,16 @@ export interface PathaoStoreCreateResponse {
 // Official Pathao Store List Item (from GET /stores)
 export interface PathaoStore {
   store_id: number;
+  /** Pathao's table marks this optional; check before relying on it. */
   store_name: string;
   store_address: string;
   is_active: 0 | 1; // 1 for active, 0 for deactivated
   city_id: number;
   zone_id: number;
   hub_id: number;
+  /** Pathao's table says 1 or 0; its example shows true/false. Test truthiness, not `=== true`. */
   is_default_store: boolean;
+  /** As `is_default_store`. */
   is_default_return_store: boolean;
 }
 

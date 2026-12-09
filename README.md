@@ -185,10 +185,26 @@ const pathao = new PathaoApiService(config, {
     timeout: 60_000, // Ms before attempting to close circuit (default: 60000)
   },
   minRequestIntervalMs: 0, // Min gap between requests, queued (default: 0, off)
+  tokenStore: undefined, // Keep the token across processes (see below)
 });
 ```
 
 Configuration validation is **deferred** to the first API call — constructing the SDK never throws.
+
+### Keeping the token between processes
+
+Pathao's docs ask you to save the access token, which lasts 5 days. Without a store, every new process or serverless cold start logs in again. Pass a `tokenStore` with `load()` and `save()`; both may be async.
+
+```typescript
+const pathao = new PathaoApiService(config, {
+  tokenStore: {
+    load: async () => (await db.get("pathao_tokens")) ?? null, // { accessToken, refreshToken, expiresAt } or null
+    save: async (tokens) => db.set("pathao_tokens", tokens),
+  },
+});
+```
+
+The SDK loads whenever it needs a token, saves after every login or refresh, and uses a saved refresh token when the saved access token has expired. A token Pathao rejects with 401 is never reloaded. If `load` throws, the SDK logs in as usual; a failed `save` is ignored (logged with `debug`). Keep the store private: it holds a live credential.
 
 ---
 
@@ -278,7 +294,7 @@ console.log(result.data); // true
 const store = await pathao.createStore({
   name: "My Dhaka Store", // Required — 3–50 characters
   contact_name: "Store Manager", // Required — 3–50 characters
-  contact_number: "01712345678", // Required — 11 digits, starts with 01
+  contact_number: "01712345678", // Required — Pathao: 11 characters; the SDK accepts BD mobiles (013–019) and normalises them
   secondary_contact: "01812345678", // Optional
   otp_number: "01712345678", // Optional — OTP delivery number
   address: "House 10, Road 5, Dhanmondi, Dhaka", // Required — 15–120 chars
@@ -290,6 +306,8 @@ const store = await pathao.createStore({
 // Store requires Pathao approval (~1 hour) before it can be used
 console.log(store.data.store_name);
 ```
+
+The store is checked before sending (name and contact name 3 to 50 characters, address 15 to 120, valid phone numbers); a bad field throws a `validation` error and nothing is sent.
 
 #### Get Stores
 
@@ -325,21 +343,25 @@ console.log(price.data.cod_enabled); // 0 | 1
 console.log(price.data.cod_percentage); // e.g. 0.01
 ```
 
+`item_weight` is checked (0.5 to 10 kg) before sending, as for orders.
+
 ### Location Services
 
 ```typescript
 // Cities
 const cities = await pathao.getCities();
-// [{ city_id: 1, city_name: "Dhaka" }, ...]
+cities.data.data; // [{ city_id: 1, city_name: "Dhaka" }, ...]
 
 // Zones within a city
 const zones = await pathao.getZones(1);
-// [{ zone_id: 298, zone_name: "60 feet" }, ...]
+zones.data.data; // [{ zone_id: 298, zone_name: "60 feet" }, ...]
 
 // Areas within a zone
 const areas = await pathao.getAreas(298);
-// [{ area_id: 37, area_name: "Bonolota", home_delivery_available: true, pickup_available: true }, ...]
+areas.data.data; // [{ area_id: 37, area_name: "Bonolota", home_delivery_available: true, pickup_available: true }, ...]
 ```
+
+Names can carry stray spaces (Pathao's own samples include `" Bonolota"`), so trim before comparing or showing them.
 
 ### Validation Helpers
 
@@ -443,19 +465,18 @@ The webhooks module is a **separate entry point** with zero runtime dependencies
 
 ### How Pathao webhooks work
 
-1. Pathao sends a POST request with a JSON payload to your URL.
-2. The `X-PATHAO-Signature` header contains the webhook secret verbatim.
-3. Your endpoint must respond within 10 seconds with an `X-Pathao-Merchant-Webhook-Integration-Secret` header whose value equals the webhook secret.
-4. The HTTP status code should be 2xx.
+1. Pathao sends a POST request with a JSON payload to your URL, with an `X-PATHAO-Signature` header. Pathao's page describes its value as the "secret provided by you during integration".
+2. Your endpoint must respond within 10 seconds with an `X-Pathao-Merchant-Webhook-Integration-Secret` header. Its value is a fixed value shown on Pathao's webhook page, the same for every merchant. This is what `PathaoWebhookHandler(secret)` sends back.
+3. Pathao's page doesn't name a status code. The SDK answers 200 (400 for a malformed body).
 
 > [!WARNING]
-> **Webhooks are not authenticated.** The webhook secret is one fixed value shared by every merchant (it is hardcoded in Pathao's own open-source WooCommerce plugin), so anyone can send a request that looks like it came from Pathao. Never apply status, fee or COD amounts straight from a payload. Use the webhook only as a signal: look up your own order by `consignment_id`, then fetch the real state with `getOrderStatus()` and act on that. An unguessable callback URL (e.g. `/webhooks/pathao/<random-token>`) cuts down junk traffic, since the URL is the one thing only you and Pathao know.
+> **Don't trust a payload on its own.** The response value is shared by every merchant (it also appears in Pathao's open-source WooCommerce plugin). Whether `X-PATHAO-Signature` carries your own secret in live traffic hasn't been confirmed, and this SDK doesn't check it. Never apply status, fee or COD amounts straight from a payload. Use the webhook as a signal: look up your own order by `consignment_id`, then fetch the real state with `getOrderStatus()` and act on that. An unguessable callback URL (e.g. `/webhooks/pathao/<random-token>`) cuts down junk traffic.
 
 ### Setup requirements
 
-- Your URL must be publicly reachable over HTTPS with a valid SSL certificate.
-- Configure your webhook URL and note the secret from the [Pathao Merchant Dashboard](https://merchant.pathao.com/developer).
-- Store the secret in an environment variable (e.g. `PATHAO_WEBHOOK_SECRET`).
+- Your URL must be publicly reachable, resolve within 3 redirects, and answer within 10 seconds. HTTPS is recommended; if you use it, the certificate must be valid.
+- In the [Pathao Merchant Dashboard](https://merchant.pathao.com/courier/developer-api) (Webhook Integration), set your callback URL and note the value Pathao asks for in the `X-Pathao-Merchant-Webhook-Integration-Secret` response header.
+- Keep that value in an environment variable (e.g. `PATHAO_WEBHOOK_SECRET`) and pass it to `PathaoWebhookHandler`.
 
 ### Import
 
@@ -513,7 +534,8 @@ app.post(
   handler.expressMiddleware(),
   (req, res) => {
     // expressMiddleware() sets the required secret header automatically.
-    // It also handles the handshake event internally (returns 202).
+    // It also answers the setup handshake (`webhook_integration`) with 202.
+    // That event is seen in practice but not in Pathao's docs.
     // For all other events the payload is on req.pathaoWebhook.
     res.sendStatus(200);
   },
@@ -586,7 +608,7 @@ All 24 event types from the Pathao dashboard:
 | `ORDER_PICKED`                    | `order.picked`                    | `consignment_id`, `store_id`                                                 |
 | `ORDER_PICKUP_FAILED`             | `order.pickup-failed`             | `consignment_id`, `store_id`                                                 |
 | `ORDER_PICKUP_CANCELLED`          | `order.pickup-cancelled`          | `consignment_id`, `store_id`                                                 |
-| `ORDER_AT_THE_SORTING_HUB`        | `order.at-the-sorting-hub`        | `consignment_id`, `store_id`                                                 |
+| `ORDER_AT_THE_SORTING_HUB`        | `order.at-the-sorting-hub`        | `consignment_id`, `store_id`, `delivery_fee`                                 |
 | `ORDER_IN_TRANSIT`                | `order.in-transit`                | `consignment_id`, `store_id`                                                 |
 | `ORDER_RECEIVED_AT_LAST_MILE_HUB` | `order.received-at-last-mile-hub` | `consignment_id`, `store_id`                                                 |
 | `ORDER_ASSIGNED_FOR_DELIVERY`     | `order.assigned-for-delivery`     | `consignment_id`, `store_id`                                                 |
@@ -604,7 +626,7 @@ All 24 event types from the Pathao dashboard:
 | `STORE_CREATED`                   | `store.created`                   | `store_id`, `store_name`, `store_address`, `is_active`                       |
 | `STORE_UPDATED`                   | `store.updated`                   | `store_id`, `store_name`, `store_address`, `is_active`                       |
 
-All payloads also include `updated_at` (MySQL datetime) and `timestamp` (ISO 8601).
+All payloads also include `updated_at` (`YYYY-MM-DD HH:MM:SS`; the timezone isn't documented, and Pathao's samples put it 6 hours ahead of `timestamp`, i.e. Bangladesh time) and `timestamp` (ISO 8601).
 
 ---
 
@@ -692,7 +714,7 @@ If you already pass every field explicitly, nothing changes. A missing field now
 - `toLifecycleStatus()` / `isFinalLifecycleStatus()` — see [Order lifecycle](#order-lifecycle)
 - `minRequestIntervalMs` option — see [Rate limits](#rate-limits)
 - `PathaoApiService.normalizePhoneNumber()`, `PATHAO_RATE_LIMIT_PER_MINUTE`, `PATHAO_STATUS_RETENTION_DAYS`
-- `order_status` (optional) on order webhook payload types
+- `order_status` (optional) on order webhook payload types (seen in Pathao's plugin, not in its docs)
 - Debug logs no longer include token responses
 
 ---

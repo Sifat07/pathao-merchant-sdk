@@ -145,7 +145,28 @@ export interface CircuitBreakerConfig {
   timeout?: number;    // Default: 60000ms
 }
 
+/** The token state `tokenStore` saves and loads. `expiresAt` is ms since epoch. */
+export interface PathaoTokens {
+  accessToken: string;
+  refreshToken: string | null;
+  expiresAt: number;
+}
+
+/**
+ * Somewhere to keep Pathao's token between processes (a database row, Redis,
+ * a file). Pathao's docs ask merchants to store it; a token lasts 5 days, so
+ * without a store every cold start or new process logs in again.
+ */
+export interface PathaoTokenStore {
+  /** Return the last saved tokens, or null. Called whenever a token is needed. */
+  load(): PathaoTokens | null | Promise<PathaoTokens | null>;
+  /** Save new tokens. A failure here is logged in debug mode and otherwise ignored. */
+  save(tokens: PathaoTokens): void | Promise<void>;
+}
+
 export interface PathaoClientOptions {
+  /** Keep the token across processes. See `PathaoTokenStore`. */
+  tokenStore?: PathaoTokenStore;
   /** Log requests and responses (tokens and Authorization redacted). */
   debug?: boolean;
   circuitBreaker?: CircuitBreakerConfig;
@@ -165,6 +186,9 @@ export class PathaoApiService {
   private accessToken: string | null = null;
   private refreshToken: string | null = null;
   private tokenExpiry: number | null = null;
+  private tokenStore: PathaoTokenStore | undefined;
+  /** An access token Pathao answered 401 to; never reloaded from the store. */
+  private rejectedToken: string | null = null;
   private config: ResolvedPathaoConfig;
   private isAuthenticating: boolean = false;
   private authPromise: Promise<void> | null = null;
@@ -194,6 +218,7 @@ export class PathaoApiService {
     };
 
     this.debug = options?.debug || false;
+    this.tokenStore = options?.tokenStore;
     this.minRequestIntervalMs = Math.max(0, options?.minRequestIntervalMs ?? 0);
     this.circuitBreaker = {
       failures: 0,
@@ -302,6 +327,7 @@ export class PathaoApiService {
       // against the breaker, so this path doesn't.
       if (status === 401 && !isTokenRequest) {
         // Token expired, clear tokens and retry once
+        this.rejectedToken = this.accessToken;
         this.accessToken = null;
         this.refreshToken = null;
         this.tokenExpiry = null;
@@ -416,6 +442,7 @@ export class PathaoApiService {
   }
 
   private async performAuthentication(): Promise<void> {
+    if (this.tokenStore && (await this.loadStoredTokens())) return;
     if (this.refreshToken) {
       try {
         await this.refreshAccessToken();
@@ -467,6 +494,30 @@ export class PathaoApiService {
     }
   }
 
+  /** True when the store held a usable access token. Picks up a stored refresh token either way. */
+  private async loadStoredTokens(): Promise<boolean> {
+    let saved: PathaoTokens | null;
+    try {
+      saved = (await this.tokenStore?.load()) ?? null;
+    } catch (error) {
+      if (this.debug) console.warn('[Pathao] tokenStore.load failed; logging in instead', error);
+      return false;
+    }
+    if (!saved || typeof saved.accessToken !== 'string' || !saved.accessToken) return false;
+    if (saved.accessToken === this.rejectedToken) {
+      if (saved.refreshToken && !this.refreshToken) this.refreshToken = saved.refreshToken;
+      return false;
+    }
+    if (Number.isFinite(saved.expiresAt) && Date.now() < saved.expiresAt) {
+      this.accessToken = saved.accessToken;
+      this.refreshToken = saved.refreshToken ?? null;
+      this.tokenExpiry = saved.expiresAt;
+      return true;
+    }
+    if (saved.refreshToken) this.refreshToken = saved.refreshToken;
+    return false;
+  }
+
   private storeTokens(data: PathaoAuthResponse): void {
     if (typeof data?.access_token !== 'string' || !data.access_token) {
       throw new PathaoApiError('Pathao returned no access_token', { responseData: data });
@@ -479,6 +530,19 @@ export class PathaoApiService {
     this.refreshToken = data.refresh_token || null;
     // Renew a minute early, or halfway through a very short lifetime.
     this.tokenExpiry = Date.now() + lifetimeMs - Math.min(60_000, lifetimeMs / 2);
+    this.rejectedToken = null;
+    if (this.tokenStore) {
+      const tokens: PathaoTokens = {
+        accessToken: this.accessToken,
+        refreshToken: this.refreshToken,
+        expiresAt: this.tokenExpiry,
+      };
+      Promise.resolve()
+        .then(() => this.tokenStore?.save(tokens))
+        .catch((error) => {
+          if (this.debug) console.warn('[Pathao] tokenStore.save failed', error);
+        });
+    }
 
     this.circuitBreaker.failures = 0;
     this.circuitBreaker.isOpen = false;
@@ -548,7 +612,8 @@ export class PathaoApiService {
     storeData: PathaoStoreRequest,
   ): Promise<PathaoStoreCreateResponse> {
     try {
-      return await this.request<PathaoStoreCreateResponse>('POST', '/aladdin/api/v1/stores', { body: storeData });
+      const body = PathaoApiService.prepareStore(storeData);
+      return await this.request<PathaoStoreCreateResponse>('POST', '/aladdin/api/v1/stores', { body });
     } catch (error: unknown) {
       throw this.toPathaoApiError(error, 'Failed to create Pathao store');
     }
@@ -596,6 +661,9 @@ export class PathaoApiService {
     priceData: PathaoPriceRequest,
   ): Promise<PathaoPriceResponse> {
     try {
+      if (!PathaoApiService.validateWeight(priceData.item_weight)) {
+        throw new PathaoApiError('Validation failed: Invalid item_weight (must be 0.5 to 10)', { code: 400 });
+      }
       return await this.request<PathaoPriceResponse>('POST', '/aladdin/api/v1/merchant/price-plan', { body: priceData });
     } catch (error: unknown) {
       throw this.toPathaoApiError(error, 'Failed to calculate Pathao price');
@@ -675,10 +743,38 @@ export class PathaoApiService {
     if (!PathaoApiService.validateWeight(order.item_weight)) {
       fail('Invalid item_weight (must be 0.5 to 10)');
     }
+    // Pathao: "do not send a null value". Leave the key out instead.
+    const prepared: PathaoOrderRequest = { ...order, recipient_phone: phone as string };
+    if (secondary) prepared.recipient_secondary_phone = secondary;
+    for (const key of ['recipient_city', 'recipient_zone', 'recipient_area'] as const) {
+      if (prepared[key] == null) delete prepared[key];
+    }
+    return prepared;
+  }
+
+  // Validates a store with the limits Pathao documents, normalising phones.
+  private static prepareStore(store: PathaoStoreRequest): PathaoStoreRequest {
+    const fail = (message: string): never => {
+      throw new PathaoApiError(`Validation failed: ${message}`, { code: 400 });
+    };
+    if (!PathaoApiService.validateStoreName(store.name ?? '')) fail('Invalid name (must be 3 to 50 characters)');
+    if (!PathaoApiService.validateContactName(store.contact_name ?? '')) {
+      fail('Invalid contact_name (must be 3 to 50 characters)');
+    }
+    if (!PathaoApiService.validateStoreAddress(store.address ?? '')) fail('Invalid address (must be 15 to 120 characters)');
+    const phone = (field: 'contact_number' | 'secondary_contact' | 'otp_number'): string | undefined => {
+      const value = store[field];
+      if (value === undefined || value === '') return undefined;
+      return PathaoApiService.normalizePhoneNumber(value) ?? fail(`Invalid ${field} format`);
+    };
+    const contact = phone('contact_number') ?? fail('contact_number is required');
+    const secondaryContact = phone('secondary_contact');
+    const otp = phone('otp_number');
     return {
-      ...order,
-      recipient_phone: phone as string,
-      ...(secondary ? { recipient_secondary_phone: secondary } : {}),
+      ...store,
+      contact_number: contact,
+      ...(secondaryContact ? { secondary_contact: secondaryContact } : {}),
+      ...(otp ? { otp_number: otp } : {}),
     };
   }
 

@@ -326,6 +326,15 @@ describe("PathaoApiService", () => {
       amount_to_collect: 500,
     };
 
+    it("leaves out a null recipient_city, zone or area", async () => {
+      mock.onPost("/aladdin/api/v1/orders").reply(200, { data: { consignment_id: "X" } });
+      await pathaoService.createOrder({ ...orderData, recipient_city: null as any, recipient_zone: undefined as any, recipient_area: 5 });
+      const sent = JSON.parse(mock.history.post.find((r) => r.url === "/aladdin/api/v1/orders")!.data);
+      expect(sent).not.toHaveProperty("recipient_city");
+      expect(sent).not.toHaveProperty("recipient_zone");
+      expect(sent.recipient_area).toBe(5);
+    });
+
     it("creates an order successfully", async () => {
       const mockResponse = {
         type: "success",
@@ -512,6 +521,102 @@ describe("PathaoApiService", () => {
       const result = await pathaoService.createStore(storeData);
       expect(result).toEqual(mockResponse);
     });
+
+    it("validates and normalises a store before sending", async () => {
+      const ok = {
+        name: "Test Store",
+        contact_name: "Manager",
+        contact_number: "+880 1712-345678",
+        address: "House 10, Road 5, Dhanmondi, Dhaka",
+        city_id: 1,
+        zone_id: 1,
+        area_id: 37,
+      };
+      mock.onPost("/aladdin/api/v1/stores").reply(200, { data: { store_name: "Test Store" } });
+      await pathaoService.createStore(ok);
+      const sent = JSON.parse(mock.history.post.find((r) => r.url === "/aladdin/api/v1/stores")!.data);
+      expect(sent.contact_number).toBe("01712345678");
+
+      const before = mock.history.post.length;
+      await expect(pathaoService.createStore({ ...ok, name: "AB" })).rejects.toMatchObject({ kind: "validation" });
+      await expect(pathaoService.createStore({ ...ok, address: "Too short" })).rejects.toMatchObject({ kind: "validation" });
+      await expect(pathaoService.createStore({ ...ok, contact_number: "12345" })).rejects.toMatchObject({ kind: "validation" });
+      expect(mock.history.post.length).toBe(before);
+    });
+  });
+
+  describe("tokenStore", () => {
+    const store = () => {
+      const saved: unknown[] = [];
+      let current: { accessToken: string; refreshToken: string | null; expiresAt: number } | null = null;
+      return {
+        saved,
+        set: (v: typeof current) => { current = v; },
+        load: () => current,
+        save: (v: NonNullable<typeof current>) => { saved.push(v); current = v; },
+      };
+    };
+
+    it("uses a saved token instead of logging in", async () => {
+      const s = store();
+      s.set({ accessToken: "stored-token", refreshToken: "r", expiresAt: Date.now() + 60_000 });
+      const svc = new PathaoApiService(mockConfig, { tokenStore: s });
+      const m = new FetchMock(svc);
+      m.onGet("/aladdin/api/v1/city-list").reply(200, { data: { data: [] } });
+      await svc.getCities();
+      expect(m.history.post.filter((r) => r.url.endsWith("issue-token"))).toHaveLength(0);
+      expect(m.history.get[0]!.headers.authorization).toBe("Bearer stored-token");
+      m.restore();
+    });
+
+    it("saves a new token after logging in", async () => {
+      const s = store();
+      const svc = new PathaoApiService(mockConfig, { tokenStore: s });
+      const m = new FetchMock(svc);
+      m.onPost("/aladdin/api/v1/issue-token").reply(200, authReply);
+      m.onGet("/aladdin/api/v1/city-list").reply(200, { data: { data: [] } });
+      await svc.getCities();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(s.saved).toHaveLength(1);
+      expect(s.saved[0]).toMatchObject({ accessToken: "mock-access-token", refreshToken: "mock-refresh-token" });
+      m.restore();
+    });
+
+    it("refreshes with a saved refresh token when the saved access token expired", async () => {
+      const s = store();
+      s.set({ accessToken: "old", refreshToken: "saved-refresh", expiresAt: Date.now() - 1 });
+      const svc = new PathaoApiService(mockConfig, { tokenStore: s });
+      const m = new FetchMock(svc);
+      m.onPost("/aladdin/api/v1/issue-token").reply(200, authReply);
+      m.onGet("/aladdin/api/v1/city-list").reply(200, { data: { data: [] } });
+      await svc.getCities();
+      const grant = JSON.parse(m.history.post[0]!.data);
+      expect(grant).toMatchObject({ grant_type: "refresh_token", refresh_token: "saved-refresh" });
+      m.restore();
+    });
+
+    it("does not reuse a saved token Pathao rejected with 401", async () => {
+      const s = store();
+      s.set({ accessToken: "revoked", refreshToken: null, expiresAt: Date.now() + 60_000 });
+      const svc = new PathaoApiService(mockConfig, { tokenStore: { load: s.load, save: () => {} } });
+      const m = new FetchMock(svc);
+      m.onPost("/aladdin/api/v1/issue-token").reply(200, authReply);
+      m.onGet("/aladdin/api/v1/city-list").replyOnce(401, {});
+      m.onGet("/aladdin/api/v1/city-list").reply(200, { data: { data: [] } });
+      await svc.getCities();
+      expect(m.history.post.filter((r) => r.url.endsWith("issue-token"))).toHaveLength(1);
+      expect(m.history.get[1]!.headers.authorization).toBe("Bearer mock-access-token");
+      m.restore();
+    });
+
+    it("logs in normally when load throws", async () => {
+      const svc = new PathaoApiService(mockConfig, { tokenStore: { load: () => { throw new Error("db down"); }, save: () => {} } });
+      const m = new FetchMock(svc);
+      m.onPost("/aladdin/api/v1/issue-token").reply(200, authReply);
+      m.onGet("/aladdin/api/v1/city-list").reply(200, { data: { data: [] } });
+      await expect(svc.getCities()).resolves.toBeDefined();
+      m.restore();
+    });
   });
 
   describe("getStores", () => {
@@ -590,6 +695,14 @@ describe("PathaoApiService", () => {
   // ---------------------------------------------------------------------------
 
   describe("calculatePrice", () => {
+    it("rejects a weight outside 0.5 to 10 kg before sending", async () => {
+      const before = mock.history.post.length;
+      await expect(
+        pathaoService.calculatePrice({ store_id: 1, item_type: ItemType.PARCEL, item_weight: 12, delivery_type: DeliveryType.NORMAL, recipient_city: 1, recipient_zone: 1 }),
+      ).rejects.toMatchObject({ kind: "validation" });
+      expect(mock.history.post.length).toBe(before);
+    });
+
     it("calculates price successfully", async () => {
       const priceData = {
         store_id: 123,
@@ -905,7 +1018,7 @@ describe("PathaoApiService", () => {
       const logs: unknown[][] = [];
       vi.spyOn(console, "log").mockImplementation((...args) => logs.push(args));
 
-      await svc.calculatePrice({ store_id: 1, recipient_phone: "01712345678" } as any);
+      await svc.calculatePrice({ store_id: 1, item_weight: 1, recipient_phone: "01712345678" } as any);
 
       const allLogText = JSON.stringify(logs);
       expect(allLogText).toContain("recipient_phone");
@@ -1008,7 +1121,7 @@ describe("PathaoApiService", () => {
       mock.onGet("/aladdin/api/v1/city-list").reply(200, { data: [] });
       mock.onPost("/aladdin/api/v1/merchant/price-plan").reply(200, { data: {} });
       await pathaoService.getCities();
-      await pathaoService.calculatePrice({ store_id: 1 } as any);
+      await pathaoService.calculatePrice({ store_id: 1, item_weight: 1 } as any);
 
       const [grant, price] = mock.history.post;
       const get = mock.history.get[0]!;
@@ -1018,7 +1131,7 @@ describe("PathaoApiService", () => {
       expect(get.headers["accept"]).toBe("application/json");
       expect(get.headers["user-agent"]).toMatch(/^pathao-merchant-sdk node\//);
       expect(get.headers["content-type"]).toBeUndefined();
-      expect(JSON.parse(price!.data!)).toEqual({ store_id: 1 });
+      expect(JSON.parse(price!.data!)).toEqual({ store_id: 1, item_weight: 1 });
     });
 
     it("sends getStores(page) as a query parameter", async () => {
