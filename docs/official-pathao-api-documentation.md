@@ -1,6 +1,8 @@
 # Pathao Courier Merchant API — Official Documentation
 
 > Source: Pathao Merchant Dashboard → [courier/developer-api](https://merchant.pathao.com/courier/developer-api)
+>
+> Our August 2026 notes, reworded, not a verbatim copy. Pathao's page (checked 9 Dec 2026) says phone numbers "should be 11 characters"; the "starts with 01" rule below is ours.
 
 ## Overview
 

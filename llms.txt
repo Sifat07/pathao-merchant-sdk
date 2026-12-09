@@ -41,7 +41,7 @@ console.log(order.data.consignment_id);
 - Double booking: Never retries createOrder, createBulkOrder or createStore, since a 5xx can follow a successful booking. Look the order up before retrying yourself. Lookups and calculatePrice retry up to twice.
 - Rate limits: Measured at 60 requests a minute (Pathao doesn't document it), with no Retry-After on a 429. The SDK throws kind rate_limited instead of retrying. minRequestIntervalMs spaces requests, e.g. when polling many orders.
 - Outages: A circuit breaker pauses requests after repeated failures. Every API error has a kind and a retryable flag, so you can tell an outage from a rejected request.
-- Webhooks: Pathao's webhook secret is the same for every merchant, so a webhook proves nothing. The pathao-merchant-sdk/webhooks module answers the handshake and parses events; confirm each with getOrderStatus.
+- Webhooks: Don't trust a webhook payload on its own: the header value Pathao checks is the same for every merchant. The pathao-merchant-sdk/webhooks module answers the handshake and parses events; confirm each with getOrderStatus.
 - Several accounts: Explicit config never reads environment variables (only fromEnv() does), so a missing field fails instead of using another account's credentials.
 
 ## Methods
