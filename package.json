@@ -1,6 +1,6 @@
 {
   "name": "pathao-merchant-sdk",
-  "version": "3.1.1",
+  "version": "3.2.0",
   "description": "Pathao Courier Merchant API client for Node.js and TypeScript: unofficial, zero-dependency SDK for orders, stores, pricing, locations and webhooks",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
