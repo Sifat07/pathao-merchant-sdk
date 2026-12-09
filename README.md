@@ -16,6 +16,7 @@ An **unofficial** TypeScript SDK for the [Pathao Courier Merchant API](https://m
 - **Typed errors:** every failure carries a `kind`, so you can tell a retryable outage from a rejected request.
 - **Webhooks:** a separate `pathao-merchant-sdk/webhooks` entry point with framework-agnostic helpers.
 - **Shipping with Steadfast too?** See the sibling [Steadfast Merchant SDK](https://github.com/Sifat07/steadfast-merchant-sdk).
+- **Why it exists:** [the write-up on DEV](https://dev.to/sifat07/two-typescript-sdks-for-pathao-and-steadfast-that-handle-what-the-docs-leave-out-2bdm) covers the problems these SDKs fix.
 
 ## Table of Contents
 
