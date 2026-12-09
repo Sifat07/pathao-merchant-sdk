@@ -1,7 +1,7 @@
 {
   "name": "pathao-merchant-sdk",
   "version": "3.1.1",
-  "description": "Unofficial TypeScript SDK for the Pathao Merchant API",
+  "description": "Pathao Courier Merchant API client for Node.js and TypeScript: unofficial, zero-dependency SDK for orders, stores, pricing, locations and webhooks",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
   "types": "dist/index.d.ts",
@@ -55,16 +55,21 @@
     "audit:security": "osv-scanner --lockfile=pnpm-lock.yaml"
   },
   "keywords": [
-    "pathao",
-    "merchant",
     "api",
-    "sdk",
+    "bangladesh",
+    "cod",
     "courier",
     "delivery",
-    "bangladesh",
-    "shipping",
-    "logistics",
     "ecommerce",
+    "logistics",
+    "merchant",
+    "nodejs",
+    "parcel",
+    "pathao",
+    "pathao-courier",
+    "sdk",
+    "shipping",
+    "typescript",
     "webhook"
   ],
   "author": "Sifat Jasim <sifatjasim@gmail.com>",
@@ -76,7 +81,7 @@
   "bugs": {
     "url": "https://github.com/Sifat07/pathao-merchant-sdk/issues"
   },
-  "homepage": "https://github.com/Sifat07/pathao-merchant-sdk#readme",
+  "homepage": "https://sifat07.github.io/pathao-merchant-sdk/",
   "engines": {
     "node": ">=18.0.0"
   },
