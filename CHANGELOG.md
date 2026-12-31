@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.2](https://github.com/Sifat07/pathao-merchant-sdk/compare/pathao-merchant-sdk-v3.2.1...pathao-merchant-sdk-v3.2.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* make the TypeScript peer dependency optional ([#43](https://github.com/Sifat07/pathao-merchant-sdk/issues/43)) ([5d950cd](https://github.com/Sifat07/pathao-merchant-sdk/commit/5d950cd38502934512c22d36ac75520b16b33b91))
+
 ## [3.2.1](https://github.com/Sifat07/pathao-merchant-sdk/compare/pathao-merchant-sdk-v3.2.0...pathao-merchant-sdk-v3.2.1) (2026-12-31)
 
 
