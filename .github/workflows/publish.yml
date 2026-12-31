@@ -1,5 +1,7 @@
 name: Publish to npm
 
+# Uses npm trusted publishing (OIDC), so there is no npm token. The package's
+# trusted publisher on npmjs.com must name this file, publish.yml.
 on:
   release:
     types: [published]
@@ -9,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write # npm provenance
+      id-token: write # npm trusted publishing and provenance
 
     steps:
       - uses: actions/checkout@v4
@@ -20,7 +22,7 @@ jobs:
         with:
           node-version: '24.x'
           cache: 'pnpm'
-          registry-url: 'https://registry.npmjs.org'
+          # No registry-url: it writes an .npmrc that expects a token.
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -41,7 +43,8 @@ jobs:
           fi
           echo "Version $VERSION is new, proceeding with publish."
 
+      # npm, not pnpm: trusted publishing needs npm 11.5.1 or later.
       - name: Publish
-        run: pnpm publish --no-git-checks --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          npm --version
+          npm publish --provenance --access public
