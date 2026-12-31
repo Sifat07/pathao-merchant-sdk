@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/pathao-merchant-sdk.svg)](https://www.npmjs.com/package/pathao-merchant-sdk)
 [![npm downloads](https://img.shields.io/npm/dm/pathao-merchant-sdk.svg)](https://www.npmjs.com/package/pathao-merchant-sdk)
 [![bundle size](https://img.shields.io/bundlephobia/minzip/pathao-merchant-sdk.svg)](https://bundlephobia.com/package/pathao-merchant-sdk)
-[![GitHub stars](https://img.shields.io/github/stars/sifat07/pathao-merchant-sdk.svg)](https://github.com/sifat07/pathao-merchant-sdk/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/sifat07/pathao-merchant-sdk.svg)](https://github.com/sifat07/pathao-merchant-sdk)
 [![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/sifat07/pathao-merchant-sdk/ci-cd.yml?branch=main)](https://github.com/sifat07/pathao-merchant-sdk/actions)
@@ -36,7 +36,9 @@ An **unofficial** TypeScript SDK for the [Pathao Courier Merchant API](https://m
 - [TypeScript Types](#typescript-types)
 - [Upgrading to 3.0.0](#upgrading-to-300)
 - [Contributing](#contributing)
+- [Development](#development)
 - [License](#license)
+- [Support](#support)
 - [Changelog](#changelog)
 
 ---
@@ -105,17 +107,13 @@ console.log("Consignment ID:", order.data.consignment_id);
 |             | Sandbox                                  | Production                      |
 | ----------- | ---------------------------------------- | ------------------------------- |
 | `baseURL`   | `https://courier-api-sandbox.pathao.com` | `https://api-hermes.pathao.com` |
-| Credentials | From merchant dashboard (sandbox tab)    | From merchant dashboard         |
+| Credentials | Public test ones, in [Quick Start](#quick-start) | From merchant dashboard |
 
-Obtain your `client_id`, `client_secret`, username, and password from the **API Credentials** section of the [Pathao Merchant Dashboard](https://merchant.pathao.com/courier/developer-api).
+For production, get your `client_id`, `client_secret`, username and password from the **API Credentials** section of the [Pathao Merchant Dashboard](https://merchant.pathao.com/courier/developer-api).
 
 ### Environment Variables
 
-Copy `.env.example` to `.env`:
-
-```bash
-cp .env.example .env
-```
+Put these in your app's `.env` (the repo has a fuller [`.env.example`](.env.example)):
 
 ```env
 # Choose one:
@@ -127,7 +125,7 @@ PATHAO_CLIENT_SECRET=your-client-secret
 PATHAO_USERNAME=your-username
 PATHAO_PASSWORD=your-password
 
-# Optional
+# Optional: ms per attempt (default: 30000)
 PATHAO_TIMEOUT=30000
 ```
 
@@ -158,6 +156,7 @@ const pathao = PathaoApiService.fromConfig({
   clientSecret: "your-client-secret",
   username: "your-username",
   password: "your-password",
+  timeout: 30_000, // Optional: ms per attempt (default: 30000)
 });
 
 // Named constructors (pre-fill the base URL)
@@ -179,13 +178,14 @@ const pathao = PathaoApiService.production({
 
 ```typescript
 const pathao = new PathaoApiService(config, {
-  debug: false, // Log all HTTP requests/responses (default: false)
+  debug: false, // Log request bodies as field names only and responses in full; tokens redacted in both (default: false)
   circuitBreaker: {
     threshold: 5, // Failures before opening circuit (default: 5)
     timeout: 60_000, // Ms before attempting to close circuit (default: 60000)
   },
   minRequestIntervalMs: 0, // Min gap between requests, queued (default: 0, off)
   tokenStore: undefined, // Keep the token across processes (see below)
+  fetch: globalThis.fetch, // Your own fetch, for tests or proxies (default: the global one)
 });
 ```
 
@@ -379,6 +379,8 @@ PathaoApiService.validateStoreAddress("House 10, Road 5, Dhanmondi"); // true �
 PathaoApiService.validateWeight(0.5); // true  — 0.5–10 kg
 PathaoApiService.validateRecipientName("John Doe"); // true  — 3–100 chars
 PathaoApiService.validateStoreName("My Store"); // true  — 3–50 chars
+PathaoApiService.validateContactName("Store Manager"); // true  — 3–50 chars
+PathaoApiService.formatPhoneNumber("+8801712345678"); // "01712345678" (throws if invalid)
 ```
 
 `createOrder` and `createBulkOrder` run the phone, name, address and weight checks before sending (a bulk failure names the index, e.g. `orders[3]: …`), and send the normalised phone numbers.
@@ -397,11 +399,11 @@ try {
 } catch (err) {
   if (err instanceof PathaoApiError) {
     console.error("Kind:", err.kind, "retryable:", err.retryable); // e.g. "validation", false
-    console.error("HTTP status:", err.status); // e.g. 422
+    console.error("HTTP status:", err.status); // e.g. 422; undefined if Pathao never answered
     console.error("Pathao code:", err.code); // Pathao internal error code
     console.error("Type:", err.type); // e.g. "ValidationException"
     console.error("Message:", err.message);
-    console.error("Field errors:", err.errors); // { field: "message" }
+    console.error("Field errors:", err.errors); // { field: ["message", ...] }
     console.error("Validation:", err.validation);
   }
 }
@@ -432,11 +434,17 @@ A retryable error on `createOrder` / `createBulkOrder` may still have booked the
 | 401    | Invalid or expired credentials                               |
 | 422    | Validation failure — check `err.errors` for field details    |
 | 429    | Rate limited — see below                                     |
-| 503    | Circuit breaker open — repeated network, 5xx or 401 failures |
+
+Errors raised without a reply from Pathao have no `err.status`:
+
+- A timeout or network failure
+- An order, store or price check that failed before sending (`err.code` is 400)
+- A missing `baseURL` or credential (`err.kind` is `config`)
+- An open circuit breaker (`err.code` is 503). It opens after repeated network, 5xx, 401 or login failures.
 
 ### Rate limits
 
-Pathao doesn't document its limits. Measured against its gateway (Sep 2026): **60 requests per rolling 60 seconds**, and the `429` carries **no `Retry-After` header**. The SDK therefore does not retry a `429` unless the server sends `Retry-After`; it throws `PathaoApiError` with `status: 429` so you can back off. 429s never open the circuit breaker.
+Pathao doesn't document its limits. Measured against its gateway (Sep 2026): **60 requests per rolling 60 seconds**, and the `429` carries **no `Retry-After` header**. Without that header the SDK doesn't retry: it throws `PathaoApiError` with `status: 429` so you can back off. If a `429` does carry a `Retry-After` of 60 s or less, the SDK retries once; if it's longer, it throws. A `429` on an API call never opens the circuit breaker; a `429` on the login request counts towards opening it, like any other failed login.
 
 For bulk work (e.g. polling `getOrderStatus` for many orders) pass `minRequestIntervalMs: 1500`. The client then queues its requests (token grants and retries included) one every 1.5 s, about 40/min, leaving headroom for webhooks and other callers sharing the same credentials. Spacing is per instance: share one instance across the process.
 
@@ -448,7 +456,7 @@ The SDK retries a `5xx` up to twice, but only for requests that are safe to repe
 
 ### Order lifecycle
 
-Webhook events and `order_status_slug` describe the same journey. Despite its name, `order_status_slug` is a display label (`"Pending"`, `"In Transit"`, `"Return"`), and Pathao's own plugin spells the same states differently (`Pickup_Requested`, `At_the_Sorting_HUB`), so the SDK doesn't type it. `toLifecycleStatus` maps any of these spellings, or a webhook event (`order.pickup-requested`), to one of `created`, `picked_up`, `in_transit`, `out_for_delivery`, `delivered`, `partial`, `on_hold`, `returning`, `returned`, `cancelled`, or `unknown`.
+Webhook events and `order_status_slug` describe the same journey. Despite its name, `order_status_slug` is a display label (`"Pending"`, `"In Transit"`, `"Return"`), and Pathao's own plugin spells the same states differently (`Pickup_Requested`, `At_the_Sorting_HUB`), so the SDK doesn't type it. `toLifecycleStatus` maps any of these spellings, or a webhook event (`order.pickup-requested`), to one of `created`, `picked_up`, `in_transit`, `out_for_delivery`, `delivered`, `partial`, `on_hold`, `returning`, `returned`, `cancelled`, or `unknown`. Events that don't move the parcel (`order.updated`, `order.paid`, store events) are `unknown` too.
 
 ```typescript
 import { toLifecycleStatus, isFinalLifecycleStatus } from "pathao-merchant-sdk"; // also exported from /webhooks
@@ -468,7 +476,7 @@ The webhooks module is a **separate entry point** with zero runtime dependencies
 
 1. Pathao sends a POST request with a JSON payload to your URL, with an `X-PATHAO-Signature` header. Pathao's page describes its value as the "secret provided by you during integration".
 2. Your endpoint should respond within 10 seconds with an `X-Pathao-Merchant-Webhook-Integration-Secret` header carrying the value shown on Pathao's webhook page. In our observation that value is the same for every merchant; Pathao's page doesn't say. This is what `PathaoWebhookHandler(secret)` sends back.
-3. Pathao's page doesn't name a status code. The SDK answers 200 (400 for a malformed body).
+3. Pathao's page doesn't name a status code. `middleware()` gives you the code to send: 200, 202 for the setup handshake (the `webhook_integration` event), or 400 if the body is malformed or one of your listeners throws. `expressMiddleware()` answers the handshake itself. You send the 200 for other events, and errors go to `next(err)`, which Express answers with a 500 unless you handle them (see [Express integration](#express-integration)).
 
 > [!WARNING]
 > **Don't trust a payload on its own.** In our observation the response value is the same for every merchant, and Pathao's open-source WooCommerce plugin uses it; Pathao's page doesn't say either. Whether `X-PATHAO-Signature` carries your own secret in live traffic hasn't been confirmed, and this SDK doesn't check it. Never apply status, fee or COD amounts straight from a payload. Use the webhook as a signal: look up your own order by `consignment_id`, then fetch the real state with `getOrderStatus()` and act on that. An unguessable callback URL (e.g. `/webhooks/pathao/<random-token>`) cuts down junk traffic.
@@ -497,8 +505,9 @@ const { PathaoWebhookHandler } = require("pathao-merchant-sdk/webhooks");
 ### Express integration
 
 ```typescript
-import express from "express";
+import express, { type NextFunction, type Request, type Response } from "express";
 import {
+  PathaoWebhookError,
   PathaoWebhookHandler,
   PathaoWebhookEvent,
 } from "pathao-merchant-sdk/webhooks";
@@ -541,6 +550,13 @@ app.post(
     res.sendStatus(200);
   },
 );
+
+// Answer 400 to a malformed body; Express would answer 500. An error thrown by
+// one of your listeners is passed on.
+app.use("/webhooks/pathao", (err: unknown, req: Request, res: Response, next: NextFunction) => {
+  if (err instanceof PathaoWebhookError) res.status(400).send(err.message);
+  else next(err);
+});
 ```
 
 ### Framework-agnostic middleware
@@ -557,7 +573,7 @@ for (const [key, value] of Object.entries(instructions.headers)) {
 }
 
 if (instructions.error) {
-  return reply.status(400).send({ error: instructions.error.message });
+  return reply.status(instructions.statusCode).send({ error: instructions.error.message });
 }
 
 if (instructions.payload?.event === "webhook_integration") {
@@ -584,6 +600,10 @@ app.post("/webhooks/pathao", express.raw({ type: "application/json" }), (req, re
   );
   try {
     const payload = constructEvent(req.body);
+    if (payload.event === "webhook_integration") {
+      res.sendStatus(202); // the setup handshake
+      return;
+    }
     console.log("Event:", payload.event);
     res.sendStatus(200);
   } catch (err) {
@@ -763,6 +783,16 @@ Full history: [CHANGELOG.md](CHANGELOG.md).
 - `calculatePrice` rejects `item_weight` outside 0.5 to 10 kg before sending (it was sent unchecked)
 - A null `recipient_city` / `recipient_zone` / `recipient_area` is left out instead of sent
 - README follows Pathao's 9 Dec 2026 docs: webhook setup, location results at `res.data.data`
+
+### 3.1.x
+
+- Uses Node's built-in `fetch` instead of axios, so there are no runtime dependencies
+
+### 3.0.1 to 3.0.3
+
+- A rejected login (401) no longer hangs every call
+- HTTP 402 (unpaid dues) is `kind: "forbidden"`
+- `pathao-merchant-sdk/package.json` can be imported
 
 ### 3.0.0
 
